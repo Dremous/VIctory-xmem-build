@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 240
     steps:
       - name: Checkout this repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Fetch upstream source
         id: upstream
@@ -46,6 +46,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             clang lld llvm unzip xz-utils ca-certificates
+          # Ubuntu ships these as clang-cl-18 / lld-link-18 / llvm-lib-18;
+          # cargo needs the unversioned names on PATH.
+          for tool in clang-cl lld-link llvm-lib; do
+            if ! command -v "$tool" >/dev/null; then
+              ver=$(ls /usr/bin | grep -E "^${tool}-[0-9]+$" | sed 's/.*-//' | sort -n | tail -1)
+              if [ -n "$ver" ]; then
+                sudo ln -sf "/usr/bin/${tool}-${ver}" "/usr/local/bin/${tool}"
+              fi
+            fi
+            command -v "$tool" || { echo "missing: $tool" >&2; exit 1; }
+          done
           clang-cl --version
           lld-link --version
           llvm-lib --version
