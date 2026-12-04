@@ -45,7 +45,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang lld llvm unzip xz-utils ca-certificates
+            curl ca-certificates gnupg unzip xz-utils
+          # MSVC 14.44's STL refuses clang older than 19, and Ubuntu 24.04
+          # ships clang 18, so take clang/lld/llvm from apt.llvm.org.
+          curl -fsSL https://apt.llvm.org/llvm-svn.asc \
+            | sudo gpg --dearmor -o /usr/share/keyrings/llvm.gpg
+          echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-20 main" \
+            | sudo tee /etc/apt/sources.list.d/llvm.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-20 lld-20 llvm-20
+          # cargo looks for the unversioned names; llvm binaries pick their mode
+          # from argv[0], so symlinking them is enough.
           for tool in clang-cl lld-link llvm-lib; do
             if ! command -v "$tool" >/dev/null; then
               ver=$(ls /usr/bin | grep -E "^${tool}-[0-9]+$" | sed 's/.*-//' | sort -n | tail -1)
@@ -53,8 +63,10 @@ jobs:
                 sudo ln -sf "/usr/bin/${tool}-${ver}" "/usr/local/bin/${tool}"
               fi
             fi
-            command -v "$tool" || { echo "missing: $tool" >&2; exit 1; }
           done
+          command -v clang-cl >/dev/null || sudo ln -sf "$(command -v clang-20)" /usr/local/bin/clang-cl
+          command -v lld-link  >/dev/null || sudo ln -sf "$(command -v lld-20)" /usr/local/bin/lld-link
+          command -v llvm-lib  >/dev/null || sudo ln -sf "$(command -v llvm-ar-20)" /usr/local/bin/llvm-lib
           clang-cl --version
           lld-link --version
           llvm-lib --version
