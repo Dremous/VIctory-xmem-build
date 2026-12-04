@@ -1,0 +1,123 @@
+name: nightly
+
+on:
+  schedule:
+    # 18:00 UTC = 02:00 Asia/Shanghai, every day.
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build.yml"
+      - "ci/**"
+      - "README.md"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly-build
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: https://github.com/lobomfz/VIctory-xmem.git
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+
+      - name: Fetch upstream source
+        id: upstream
+        run: |
+          git clone --depth 1 "$UPSTREAM" src
+          sha=$(git -C src rev-parse HEAD)
+          short=$(git -C src rev-parse --short=7 HEAD)
+          subject=$(git -C src log -1 --format=%s)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "short=$short" >> "$GITHUB_OUTPUT"
+          echo "subject=$subject" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang lld llvm unzip xz-utils ca-certificates
+          clang-cl --version
+          lld-link --version
+          llvm-lib --version
+          cd src
+          # rust-toolchain.toml pins 1.98.1 plus the windows-msvc target.
+          rustup show
+          cargo --version
+
+      - name: Cache Windows SDK
+        uses: actions/cache@v4
+        with:
+          path: src/deps/msvc
+          key: winsdk-xwin-0.10.0-${{ runner.os }}-v1
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+          key: ${{ steps.upstream.outputs.short }}
+          cache-on-failure: true
+
+      - name: Build victory.exe
+        env:
+          VICTORY_BUILD: ${{ steps.upstream.outputs.short }}
+        run: bash ci/build.sh
+
+      - name: Collect artifacts
+        run: |
+          rel=src/target/x86_64-pc-windows-msvc/release
+          test -f "$rel/victory.exe" || { echo "victory.exe was not produced"; exit 1; }
+          mkdir -p out
+          cp "$rel/victory.exe" out/victory.exe
+          if [ -f "$rel/victory.pdb" ]; then cp "$rel/victory.pdb" out/victory.pdb; fi
+          {
+            echo "upstream: https://github.com/lobomfz/VIctory-xmem"
+            echo "commit:   ${{ steps.upstream.outputs.sha }}"
+            echo "subject:  ${{ steps.upstream.outputs.subject }}"
+            echo "built:    ${{ steps.upstream.outputs.date }} (UTC) on GitHub Actions"
+            echo "target:   x86_64-pc-windows-msvc, -C target-cpu=x86-64-v3"
+            echo
+            echo "This archive contains only files compiled from the upstream source."
+            echo "It contains no game data, keys or assets. Upstream is GPL-3.0-or-later;"
+            echo "source: https://github.com/lobomfz/VIctory-xmem"
+          } > out/BUILD-INFO.txt
+          (cd out && ls victory.exe victory.pdb 2>/dev/null | xargs -r sha256sum > SHA256SUMS.txt)
+          ls -l out
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: victory-xmem-${{ steps.upstream.outputs.short }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Update nightly release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          name: Nightly build ${{ steps.upstream.outputs.date }}
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: false
+          body: |
+            Automated nightly build of [lobomfz/VIctory-xmem](https://github.com/lobomfz/VIctory-xmem).
+
+            - Upstream commit: `${{ steps.upstream.outputs.sha }}` (${{ steps.upstream.outputs.subject }})
+            - Built: ${{ steps.upstream.outputs.date }} UTC
+            - Target: `x86_64-pc-windows-msvc`, `-C target-cpu=x86-64-v3`
+            - Files: `victory.exe`, `victory.pdb`, `SHA256SUMS.txt`, `BUILD-INFO.txt`
+
+            Compiled from upstream source only; no game files, keys or assets are included.
+            Upstream is GPL-3.0-or-later.
+          files: |
+            out/*
