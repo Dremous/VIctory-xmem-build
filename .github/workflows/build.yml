@@ -54,19 +54,18 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/llvm.list >/dev/null
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang-20 lld-20 llvm-20
-          # cargo looks for the unversioned names; llvm binaries pick their mode
-          # from argv[0], so symlinking them is enough.
-          for tool in clang-cl lld-link llvm-lib; do
-            if ! command -v "$tool" >/dev/null; then
-              ver=$(ls /usr/bin | grep -E "^${tool}-[0-9]+$" | sed 's/.*-//' | sort -n | tail -1)
-              if [ -n "$ver" ]; then
-                sudo ln -sf "/usr/bin/${tool}-${ver}" "/usr/local/bin/${tool}"
-              fi
-            fi
-          done
-          command -v clang-cl >/dev/null || sudo ln -sf "$(command -v clang-20)" /usr/local/bin/clang-cl
-          command -v lld-link  >/dev/null || sudo ln -sf "$(command -v lld-20)" /usr/local/bin/lld-link
-          command -v llvm-lib  >/dev/null || sudo ln -sf "$(command -v llvm-ar-20)" /usr/local/bin/llvm-lib
+          # The runner image already ships clang 18, so point the unversioned
+          # names used by cargo at LLVM 20 explicitly; llvm binaries pick their
+          # mode from argv[0], so symlinking them is enough.
+          sudo ln -sf /usr/bin/clang-20 /usr/local/bin/clang-cl
+          sudo ln -sf /usr/bin/lld-20 /usr/local/bin/lld-link
+          if [ -x /usr/bin/llvm-lib-20 ]; then
+            sudo ln -sf /usr/bin/llvm-lib-20 /usr/local/bin/llvm-lib
+          else
+            sudo ln -sf /usr/bin/llvm-ar-20 /usr/local/bin/llvm-lib
+          fi
+          hash -r
+          echo "using $(command -v clang-cl)"
           clang-cl --version
           lld-link --version
           llvm-lib --version
