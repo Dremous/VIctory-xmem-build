@@ -46,8 +46,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             clang lld llvm unzip xz-utils ca-certificates
-          # Ubuntu ships these as clang-cl-18 / lld-link-18 / llvm-lib-18;
-          # cargo needs the unversioned names on PATH.
           for tool in clang-cl lld-link llvm-lib; do
             if ! command -v "$tool" >/dev/null; then
               ver=$(ls /usr/bin | grep -E "^${tool}-[0-9]+$" | sed 's/.*-//' | sort -n | tail -1)
@@ -63,7 +61,9 @@ jobs:
           cd src
           # rust-toolchain.toml pins 1.98.1 plus the windows-msvc target.
           rustup show
+          rustup target list --installed
           cargo --version
+          rustc --version
 
       - name: Cache Windows SDK
         uses: actions/cache@v4
@@ -81,7 +81,9 @@ jobs:
       - name: Build victory.exe
         env:
           VICTORY_BUILD: ${{ steps.upstream.outputs.short }}
-        run: bash ci/build.sh
+        run: |
+          set -o pipefail
+          bash ci/build.sh 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Collect artifacts
         run: |
@@ -111,6 +113,26 @@ jobs:
           path: out/*
           if-no-files-found: error
           retention-days: 90
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ github.run_id }}
+          path: ${{ runner.temp }}/build.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Publish failure log to logs branch
+        if: failure()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp "$RUNNER_TEMP/build.log" build.log 2>/dev/null || true
+          git checkout -B logs
+          git add -f build.log
+          git commit -m "build log for run ${{ github.run_id }}"
+          git push -f origin logs
 
       - name: Update nightly release
         uses: softprops/action-gh-release@v2
