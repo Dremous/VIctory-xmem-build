@@ -48,9 +48,9 @@ jobs:
             curl ca-certificates gnupg unzip xz-utils
           # MSVC 14.44's STL refuses clang older than 19, and Ubuntu 24.04
           # ships clang 18, so take clang/lld/llvm from apt.llvm.org.
-          curl -fsSL https://apt.llvm.org/llvm-svn.asc \
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
             | sudo gpg --dearmor -o /usr/share/keyrings/llvm.gpg
-          echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-20 main" \
+          echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-20 main" \
             | sudo tee /etc/apt/sources.list.d/llvm.list >/dev/null
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang-20 lld-20 llvm-20
@@ -142,9 +142,11 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           cp "$RUNNER_TEMP/build.log" build.log 2>/dev/null || true
           git checkout -B logs
-          git add -f build.log
-          git commit -m "build log for run ${{ github.run_id }}"
-          git push -f origin logs
+          if [ -f build.log ]; then
+            git add -f build.log
+            git commit -m "build log for run ${{ github.run_id }}"
+            git push -f origin logs
+          fi
 
       - name: Update nightly release
         uses: softprops/action-gh-release@v2
